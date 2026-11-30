@@ -1,5 +1,7 @@
 # Manufacturing Yield Calculator
 
+Built by [Hassan Iftikhar](https://hassaniftikhar1.github.io/).
+
 Compare two manufacturing routes for the same finished-part requirement. See how process yield and scrap handling change purchased stock, internal reuse, and off-site recycling.
 
 ## Run locally
