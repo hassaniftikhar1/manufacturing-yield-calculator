@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manufacturing Yield Calculator</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f1f3f5,#161a21);--panel:light-dark(#fff,#202631);--line:light-dark(#cbd2db,#455163);--text:light-dark(#172537,#edf2fa);--muted:light-dark(#4b5b6d,#b9c5d6);--blue:#587bda;--teal:#45a49a;--amber:#d18b3a;--grey:#8b95a5}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--text);font:16px system-ui,sans-serif}main,nav{max-width:1120px;margin:auto;padding:0 24px}header{background:var(--panel);border-bottom:1px solid var(--line)}nav{display:flex;justify-content:space-between;align-items:center;padding-block:12px;font-weight:700}h1{font-size:clamp(2rem,4.8vw,3.35rem);letter-spacing:-.055em;margin:0}h2{font-size:1.15rem;margin:0}p{color:var(--muted);line-height:1.5}button,select,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:.46rem .6rem}button,select,summary{cursor:pointer}button:hover{border-color:var(--blue)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.intro{padding:27px 0 17px}.intro p{margin:.35rem 0 0}.batch,.card,details{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:17px}.batch,.title{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:10px}.batch label{display:flex;align-items:center;gap:10px}.batch input{width:105px}.actions{display:flex;flex-wrap:wrap;gap:8px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}.fields label{display:grid;gap:5px;font-size:.875rem}.fields input{width:100%}.flow{display:flex;overflow:hidden;height:14px;border-radius:4px;margin:13px 0}.flow span{transition:width .22s ease}dl{margin:0}dl div{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:7px 0}dd{margin:0;font:600 .9rem ui-monospace,monospace;text-align:right}dt{font-size:.9rem}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px}.compare{margin:0 0 14px;padding:13px 16px;border-left:4px solid var(--blue);background:var(--panel)}.error{color:light-dark(#8a371c,#ffbd99);font-size:.9rem}details{margin-bottom:28px}summary{font-weight:650}@media(max-width:700px){.grid{grid-template-columns:1fr}main,nav{padding-inline:14px}}@media(prefers-reduced-motion:reduce){.flow span{transition:none}}
+</style>
+<header><nav><span>Manufacturing tools</span><label>Appearance <select id="theme"><option value="light dark">System</option><option>light</option><option>dark</option></select></label></nav></header>
+<main><section class="intro"><h1>Manufacturing Yield Calculator</h1><p>Compare two production routes and see how much purchased material each batch needs.</p></section>
+<div class="batch"><label>Finished parts <input id="batch" type="number" min="1" step="1" value="1000"></label><div class="actions"><button id="example">Reset example</button><button id="export">Export comparison</button></div></div>
+<div class="grid" id="routes"></div><p class="compare" id="comparison" aria-live="polite"></p>
+<details><summary>Calculation rules</summary><p>Gross process input equals finished mass divided by yield. Scrap is the difference between input and finished mass. Internal reuse and off-site recycling are entered as shares of generated scrap. The remaining share is other scrap.</p><p>Purchased stock equals gross input minus internally reused scrap. This assumes steady-state production and that reused material displaces purchased stock kilogram for kilogram. Off-site recycling is recorded as an outgoing flow. Enter routes that meet the same part requirements and batch target.</p></details></main>
+<template id="route"><section class="card"><div class="title"><h2></h2></div><div class="fields">
+<label>Process name<input data-key="name" maxlength="80"></label>
+<label>Finished mass per part (kg)<input data-key="mass" type="number" min="0" step="any"></label>
+<label>Process yield (%)<input data-key="yield" type="number" min="0" max="100" step="any"></label>
+<label>Internal reuse (% of scrap)<input data-key="reuse" type="number" min="0" max="100" step="any"></label>
+<label>Off-site recycling (% of scrap)<input data-key="recycle" type="number" min="0" max="100" step="any"></label>
+</div><p class="error" role="status" hidden></p><div class="results"><h2>Batch material flow</h2><div class="flow" aria-hidden="true"></div><dl></dl></div></section></template>
+<script>
+const byId=id=>document.getElementById(id);
+const defaults=[
+  {name:'CNC machining',mass:1.2,yield:52,reuse:0,recycle:95},
+  {name:'Near-net forging',mass:1.2,yield:84,reuse:30,recycle:65}
+];
+const rows=[
+  ['Gross process input','gross'],['Purchased stock','purchased'],
+  ['Finished parts','finished','blue'],['Internally reused scrap','internal','teal'],
+  ['Off-site recycling','external','amber'],['Other scrap','other','grey']
+];
+const cards=defaults.map((_,index)=>{
+  const card=byId('route').content.firstElementChild.cloneNode(true);
+  card.querySelector('h2').textContent=['Baseline','Alternative'][index];
+  byId('routes').append(card);
+  return card;
+});
+function calculate(parts,mass,yieldRate,reuse,recycle){
+  if(!Number.isSafeInteger(parts)||parts<1)return {error:'Enter a positive whole number of finished parts.'};
+  if(!Number.isFinite(mass)||mass<=0)return {error:'Enter a finished part mass greater than zero.'};
+  if(!(yieldRate>0&&yieldRate<=100))return {error:'Enter a yield greater than zero and up to 100%.'};
+  if(!(reuse>=0&&recycle>=0&&reuse+recycle<=100))return {error:'Scrap shares must be non-negative and add up to 100% or less.'};
+  const finished=parts*mass;
+  const gross=finished/(yieldRate/100);
+  if(!Number.isFinite(gross)||gross<=0)return {error:'The batch mass is outside the supported range.'};
+  const scrap=gross-finished;
+  const internal=scrap*(reuse/100);
+  const external=scrap*(recycle/100);
+  return {finished,gross,internal,external,other:scrap*((100-reuse-recycle)/100),purchased:gross-internal};
+}
+const kg=n=>new Intl.NumberFormat(undefined,{maximumSignificantDigits:5}).format(n)+' kg';
+let scenarios=[];
+function render(){
+  const parts=byId('batch').valueAsNumber;
+  scenarios=cards.map((card,index)=>{
+    const inputs=Object.fromEntries([...card.querySelectorAll('input')].map(el=>[el.dataset.key,el.type==='number'?el.valueAsNumber:el.value.trim()]));
+    const result=calculate(parts,inputs.mass,inputs.yield,inputs.reuse,inputs.recycle);
+    const message=card.querySelector('.error');
+    message.hidden=!result.error;
+    message.textContent=result.error||'';
+    card.querySelector('.results').hidden=Boolean(result.error);
+    const list=card.querySelector('dl'), flow=card.querySelector('.flow');
+    list.replaceChildren();flow.replaceChildren();
+    if(!result.error){
+      for(const [label,key,color] of rows){
+        const row=document.createElement('div'), term=document.createElement('dt'), value=document.createElement('dd');
+        if(color){
+          const dot=document.createElement('span'), segment=document.createElement('span');
+          dot.className='dot';dot.style.background='var(--'+color+')';term.append(dot);
+          segment.style.background=dot.style.background;segment.style.width=result[key]/result.gross*100+'%';flow.append(segment);
+        }
+        term.append(label);value.textContent=kg(result[key]);row.append(term,value);list.append(row);
+      }
+    }
+    return {...inputs,...result,name:inputs.name||['Baseline','Alternative'][index]};
+  });
+  const [a,b]=scenarios;
+  const ready=!a.error&&!b.error;
+  byId('export').disabled=!ready;
+  if(!ready){byId('comparison').textContent='Complete both routes to compare purchased stock.';return;}
+  const difference=Math.abs(a.purchased-b.purchased);
+  const [lower,higher]=a.purchased<=b.purchased?[a,b]:[b,a];
+  byId('comparison').textContent=difference===0?'Both routes require the same purchased stock for this batch.':
+    lower.name+' requires '+kg(difference)+' less purchased stock per batch ('+
+    (difference/higher.purchased*100).toLocaleString(undefined,{maximumSignificantDigits:3})+'% less than '+higher.name+').';
+}
+function reset(){
+  byId('batch').value=1000;
+  cards.forEach((card,index)=>card.querySelectorAll('input').forEach(el=>el.value=defaults[index][el.dataset.key]));
+  render();
+}
+function cell(value){
+  let text=String(value);
+  if(typeof value==='string'&&/^[\s]*[=+@-]/.test(text))text="'"+text;
+  return '"'+text.replaceAll('"','""')+'"';
+}
+byId('export').onclick=()=>{
+  const data=[['Process','Finished parts','Finished mass per part (kg)','Yield (%)','Internal reuse (%)','Off-site recycling (%)',...rows.map(row=>row[0]+' (kg)')],
+    ...scenarios.map(s=>[s.name,byId('batch').valueAsNumber,s.mass,s.yield,s.reuse,s.recycle,...rows.map(row=>s[row[1]])])];
+  const url=URL.createObjectURL(new Blob([data.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='manufacturing-yield.csv';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+byId('example').onclick=reset;
+document.querySelector('main').addEventListener('input',render);
+const theme=byId('theme');
+try{theme.value=localStorage.getItem('yield-theme')||'light dark';}catch{}
+function applyTheme(){document.documentElement.style.colorScheme=theme.value||'light dark';}
+theme.onchange=()=>{applyTheme();try{localStorage.setItem('yield-theme',theme.value);}catch{}};
+applyTheme();reset();
+</script></html>
